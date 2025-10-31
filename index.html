@@ -1,0 +1,163 @@
+<!-- Save as index.html -->
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Just Budget — Expense Tracker</title>
+<style>
+  :root{--bg:#0d1117;--card:#0f1720;--accent:#06b6d4;--muted:#93c5fd}
+  body{margin:0;font-family:Inter,system-ui;background:var(--bg);color:#e6eef6;display:flex;align-items:center;justify-content:center;height:100vh;padding:18px}
+  .app{width:100%;max-width:900px}
+  header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}
+  h1{margin:0;color:var(--accent)}
+  .layout{display:grid;grid-template-columns:1fr 360px;gap:12px}
+  .card{background:var(--card);padding:14px;border-radius:12px;box-shadow:0 6px 20px rgba(2,6,23,0.6)}
+  form{display:flex;gap:8px;flex-wrap:wrap}
+  input,select{padding:8px;border-radius:8px;border:none;background:#0b1220;color:#e6eef6;min-width:120px}
+  button{background:var(--accent);border:none;padding:9px 12px;border-radius:8px;color:#012;cursor:pointer}
+  ul{list-style:none;padding:0;margin:0;max-height:320px;overflow:auto}
+  li{display:flex;justify-content:space-between;padding:8px;border-radius:8px;margin-bottom:8px;background:#091018}
+  .meta{font-size:12px;color:#9fb4d9}
+  .total{font-size:20px;font-weight:700}
+  canvas{width:100%;height:160px;background:transparent}
+  @media(max-width:820px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Just Budget</h1>
+    <div class="meta">Save & track expenses • Local only</div>
+  </header>
+
+  <div class="layout">
+    <div class="card">
+      <form id="txForm">
+        <input id="txDesc" placeholder="Description" required>
+        <select id="txCategory">
+          <option value="Food">Food</option>
+          <option value="Transport">Transport</option>
+          <option value="Bills">Bills</option>
+          <option value="Shopping">Shopping</option>
+          <option value="Others">Others</option>
+        </select>
+        <input id="txAmount" placeholder="Amount" type="number" step="0.01" required>
+        <select id="txType">
+          <option value="expense">Expense</option>
+          <option value="income">Income</option>
+        </select>
+        <button type="submit">Add</button>
+      </form>
+
+      <hr style="margin:12px 0;border-color:#081426"/>
+
+      <div style="display:flex;justify-content:space-between;align-items:end;margin-bottom:8px">
+        <div>
+          <div class="meta">Balance</div>
+          <div class="total" id="balance">₹0.00</div>
+        </div>
+        <div>
+          <div class="meta">This month</div>
+          <div id="monthTotal">₹0.00</div>
+        </div>
+      </div>
+
+      <h3 style="margin:8px 0 6px">Transactions</h3>
+      <ul id="txList"></ul>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0">Summary</h3>
+      <canvas id="chart"></canvas>
+      <div style="margin-top:12px">
+        <button id="export">Export JSON</button>
+        <button id="clear" style="background:#ef4444;color:white;margin-left:8px">Clear All</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const form = document.getElementById('txForm');
+const txList = document.getElementById('txList');
+const balanceEl = document.getElementById('balance');
+const monthTotalEl = document.getElementById('monthTotal');
+const exportBtn = document.getElementById('export');
+const clearBtn = document.getElementById('clear');
+
+let txs = JSON.parse(localStorage.getItem('jb_tx')) || [];
+
+function save(){ localStorage.setItem('jb_tx', JSON.stringify(txs)); render(); }
+
+function addTx(e){
+  e.preventDefault();
+  const desc = document.getElementById('txDesc').value.trim();
+  const cat = document.getElementById('txCategory').value;
+  const amt = parseFloat(document.getElementById('txAmount').value);
+  const type = document.getElementById('txType').value;
+  if(!desc || isNaN(amt)) return;
+  txs.unshift({id:Date.now(),desc,cat,amt,type,date:new Date().toISOString()});
+  form.reset(); save();
+}
+form.addEventListener('submit', addTx);
+
+function render(){
+  txList.innerHTML=''; let balance=0, monthTotal=0;
+  const now = new Date(); const curMonth = now.getMonth(); const curYear = now.getFullYear();
+  txs.forEach(t=>{
+    const li = document.createElement('li');
+    const left = document.createElement('div');
+    left.innerHTML = `<div style="font-weight:600">${t.desc}</div><div class="meta">${t.cat} • ${new Date(t.date).toLocaleString()}</div>`;
+    const right = document.createElement('div');
+    right.innerHTML = `<div style="text-align:right">${t.type==='income'?'+':'-'} ₹${t.amt.toFixed(2)}</div>
+      <div style="text-align:right;margin-top:6px"><button data-id="${t.id}" class="del">Delete</button></div>`;
+    li.append(left,right);
+    txList.appendChild(li);
+    balance += (t.type==='income'? t.amt : -t.amt);
+    const d = new Date(t.date);
+    if(d.getMonth()===curMonth && d.getFullYear()===curYear){
+      monthTotal += (t.type==='income'? t.amt : -t.amt);
+    }
+  });
+  balanceEl.textContent = `₹${balance.toFixed(2)}`;
+  monthTotalEl.textContent = `₹${monthTotal.toFixed(2)}`;
+  document.querySelectorAll('.del').forEach(b=> b.addEventListener('click', (ev)=> {
+    const id = Number(ev.target.dataset.id); txs = txs.filter(x=>x.id !== id); save();
+  }));
+  drawChart();
+}
+
+exportBtn.addEventListener('click', ()=> {
+  const blob = new Blob([JSON.stringify(txs,null,2)],{type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href=url; a.download='justbudget-data.json'; a.click(); URL.revokeObjectURL(url);
+});
+
+clearBtn.addEventListener('click', ()=>{ if(confirm('Clear all records?')){ txs=[]; save(); }});
+
+function drawChart(){
+  // simple category totals
+  const canvas = document.getElementById('chart');
+  const ctx = canvas.getContext('2d'); canvas.width = canvas.clientWidth; canvas.height = 160;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  const totals = {};
+  txs.forEach(t=>{ totals[t.cat] = (totals[t.cat]||0) + (t.type==='income'? t.amt : -t.amt); });
+  const labels = Object.keys(totals);
+  if(labels.length===0) { ctx.fillStyle='#7f9fbf'; ctx.fillText('No data yet',10,20); return; }
+  const values = labels.map(l=>Math.abs(totals[l]));
+  const sum = values.reduce((a,b)=>a+b,0)||1;
+  let startX = 10;
+  labels.forEach((lab,i)=>{
+    const w = (values[i]/sum)*(canvas.width-20);
+    ctx.fillStyle = ['#06b6d4','#60a5fa','#fb7185','#f59e0b','#34d399','#f97316'][i%6];
+    ctx.fillRect(startX,40,w,28);
+    ctx.fillStyle='#cfe7ff'; ctx.fillText(`${lab} - ₹${totals[lab].toFixed(2)}`, startX,36);
+    startX += w + 6;
+  });
+}
+
+render();
+</script>
+</body>
+</html>
